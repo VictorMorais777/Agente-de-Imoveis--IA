@@ -1,0 +1,18 @@
+# Segredos — nunca suba isso
+.env
+
+# Ambiente virtual
+.venv/
+venv/
+
+# Banco de dados local
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.pyc
+
+# IntelliJ
+.idea/

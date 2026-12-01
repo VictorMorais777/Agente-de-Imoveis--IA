@@ -1,0 +1,127 @@
+import logging
+
+from telegram import Update
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    MessageHandler,
+    ContextTypes,
+    filters,
+)
+
+from config import TELEGRAM_BOT_TOKEN
+from database import (
+    init_db,
+    ensure_profile_exists,
+    get_profile,
+    upsert_profile_fields,
+    campos_faltando,
+    marcar_onboarding_completo,
+)
+from gemini_client import extract_profile
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+PERGUNTAS_CAMPO = {
+    "modalidade": "Você quer *comprar* ou *alugar*?",
+    "tipo_imovel": "Que tipo de imóvel? (casa, apartamento, kitnet, ponto comercial...)",
+    "cidades": "Em quais cidades (ou bairros) você quer buscar?",
+    "orcamento_max": "Qual o valor máximo que você pode pagar?",
+}
+
+MENSAGEM_INICIAL = (
+    "Oi! Eu vou te ajudar a encontrar imóveis com bom custo-benefício. 🏠\n\n"
+    "Pode me contar com suas palavras: é compra ou aluguel, que tipo de imóvel, "
+    "em quais cidades/bairros, qual o orçamento máximo e se tem algum requisito "
+    "importante (ex: 2 quartos, vaga de garagem) ou restrição (ex: sem fiador)."
+)
+
+
+async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    telegram_id = update.effective_user.id
+    ensure_profile_exists(telegram_id)
+    await update.message.reply_text(MENSAGEM_INICIAL, parse_mode="Markdown")
+
+
+async def cmd_perfil(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    telegram_id = update.effective_user.id
+    perfil = get_profile(telegram_id)
+    if not perfil:
+        await update.message.reply_text("Você ainda não começou o cadastro. Manda /start.")
+        return
+    await update.message.reply_text(_formatar_perfil(perfil), parse_mode="Markdown")
+
+
+def _formatar_perfil(perfil: dict) -> str:
+    linhas = [
+        f"*Modalidade:* {perfil.get('modalidade') or '—'}",
+        f"*Tipo de imóvel:* {perfil.get('tipo_imovel') or '—'}",
+        f"*Cidades/bairros:* {', '.join(perfil.get('cidades', []) + perfil.get('bairros', [])) or '—'}",
+        f"*Orçamento máximo:* {perfil.get('orcamento_max') or '—'}",
+        f"*Requisitos:* {', '.join(perfil.get('requisitos', [])) or '—'}",
+        f"*Restrições:* {', '.join(perfil.get('restricoes', [])) or '—'}",
+    ]
+    return "\n".join(linhas)
+
+
+async def receber_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    telegram_id = update.effective_user.id
+    texto = update.message.text
+
+    ensure_profile_exists(telegram_id)
+    await update.message.chat.send_action("typing")
+
+    try:
+        extraido = extract_profile(texto)
+    except Exception:
+        logger.exception("Falha ao chamar o Gemini")
+        await update.message.reply_text(
+            "Deu um erro ao processar sua mensagem. Pode tentar de novo?"
+        )
+        return
+
+    upsert_profile_fields(telegram_id, extraido)
+    faltando = campos_faltando(telegram_id)
+
+    if faltando:
+        proximo = faltando[0]
+        pergunta = PERGUNTAS_CAMPO[proximo]
+        await update.message.reply_text(
+            f"Entendi! Só mais uma coisa: {pergunta}", parse_mode="Markdown"
+        )
+        return
+
+    perfil = get_profile(telegram_id)
+    if not perfil["onboarding_completo"]:
+        marcar_onboarding_completo(telegram_id)
+        resumo = _formatar_perfil(perfil)
+        await update.message.reply_text(
+            "Perfeito, seu perfil está completo! Aqui está o que entendi:\n\n"
+            f"{resumo}\n\n"
+            "A partir de agora vou te avisar aqui quando aparecer um imóvel "
+            "bom pra esse perfil. Se quiser mudar algo, é só me falar "
+            "(ex: 'na verdade meu orçamento subiu pra 400 mil').",
+            parse_mode="Markdown",
+        )
+    else:
+        resumo = _formatar_perfil(perfil)
+        await update.message.reply_text(
+            f"Perfil atualizado:\n\n{resumo}", parse_mode="Markdown"
+        )
+
+
+def main():
+    init_db()
+    app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
+
+    app.add_handler(CommandHandler("start", cmd_start))
+    app.add_handler(CommandHandler("perfil", cmd_perfil))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, receber_texto))
+
+    logger.info("Bot iniciado. Esperando mensagens...")
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()

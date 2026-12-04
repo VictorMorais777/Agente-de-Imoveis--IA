@@ -32,6 +32,7 @@ Abra o Telegram, procure seu bot pelo username e mande `/start`.
 ## Comandos disponíveis
 - `/start` — inicia (ou retoma) o cadastro do perfil de busca.
 - `/perfil` — mostra o perfil atual salvo.
+- `/recomecar` — apaga o perfil de busca atual e reinicia o onboarding do zero (pede confirmação antes).
 - Qualquer outra mensagem de texto é interpretada pela IA: durante o
   onboarding, completa o cadastro; depois de completo, atualiza os filtros.
 

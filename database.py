@@ -118,8 +118,28 @@ def campos_faltando(telegram_id: int) -> list[str]:
     return faltando
 
 
+def resetar_perfil(telegram_id: int):
+    agora = datetime.utcnow().isoformat()
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE perfil_busca SET
+                modalidade = NULL,
+                tipo_imovel = NULL,
+                cidades = NULL,
+                bairros = NULL,
+                orcamento_max = NULL,
+                requisitos = NULL,
+                restricoes = NULL,
+                onboarding_completo = 0,
+                atualizado_em = ?
+            WHERE telegram_id = ?
+            """,
+            (agora, telegram_id),
+        )
+
+
 def listar_perfis_completos() -> list[dict]:
-    """Todos os perfis prontos pra entrar na busca periódica de anúncios."""
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM perfil_busca WHERE onboarding_completo = 1"

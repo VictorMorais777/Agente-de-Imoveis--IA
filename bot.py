@@ -19,6 +19,11 @@ from database import (
     marcar_onboarding_completo,
 )
 from gemini_client import extract_profile
+from tasks import verificar_novos_anuncios
+
+# Intervalo entre buscas, em segundos. 1800 = a cada 30 minutos. Cuidado ao
+# baixar demais: cada execução faz 1 request por perfil cadastrado.
+INTERVALO_BUSCA_SEGUNDOS = 1800
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -104,10 +109,16 @@ async def receber_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "(ex: 'na verdade meu orçamento subiu pra 400 mil').",
             parse_mode="Markdown",
         )
-    else:
+    elif any(valor is not None for valor in extraido.values()):
         resumo = _formatar_perfil(perfil)
         await update.message.reply_text(
             f"Perfil atualizado:\n\n{resumo}", parse_mode="Markdown"
+        )
+    else:
+        await update.message.reply_text(
+            "Oi! Seu perfil de busca já está completo e eu vou te avisar "
+            "aqui quando aparecer um imóvel bom. Se quiser mudar algum "
+            "filtro, é só me falar."
         )
 
 
@@ -118,6 +129,12 @@ def main():
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("perfil", cmd_perfil))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, receber_texto))
+
+    app.job_queue.run_repeating(
+        verificar_novos_anuncios,
+        interval=INTERVALO_BUSCA_SEGUNDOS,
+        first=15,  # espera 15s após o bot subir antes da primeira busca
+    )
 
     logger.info("Bot iniciado. Esperando mensagens...")
     app.run_polling()

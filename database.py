@@ -118,6 +118,15 @@ def campos_faltando(telegram_id: int) -> list[str]:
     return faltando
 
 
+def listar_perfis_completos() -> list[dict]:
+    """Todos os perfis prontos pra entrar na busca periódica de anúncios."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM perfil_busca WHERE onboarding_completo = 1"
+        ).fetchall()
+        return [_row_to_dict(row) for row in rows]
+
+
 def marcar_onboarding_completo(telegram_id: int):
     with get_conn() as conn:
         conn.execute(

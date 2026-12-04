@@ -17,12 +17,11 @@ from database import (
     upsert_profile_fields,
     campos_faltando,
     marcar_onboarding_completo,
+    resetar_perfil,
 )
 from gemini_client import extract_profile
 from tasks import verificar_novos_anuncios
 
-# Intervalo entre buscas, em segundos. 1800 = a cada 30 minutos. Cuidado ao
-# baixar demais: cada execução faz 1 request por perfil cadastrado.
 INTERVALO_BUSCA_SEGUNDOS = 1800
 
 logging.basicConfig(level=logging.INFO)
@@ -70,9 +69,31 @@ def _formatar_perfil(perfil: dict) -> str:
     return "\n".join(linhas)
 
 
+async def cmd_recomecar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data["aguardando_confirmacao_reset"] = True
+    await update.message.reply_text(
+        "Tem certeza que quer apagar seu perfil de busca atual e recomeçar "
+        "do zero? Responda *sim* pra confirmar, ou qualquer outra coisa "
+        "pra cancelar.",
+        parse_mode="Markdown",
+    )
+
+
 async def receber_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     telegram_id = update.effective_user.id
     texto = update.message.text
+
+    if context.user_data.get("aguardando_confirmacao_reset"):
+        context.user_data["aguardando_confirmacao_reset"] = False
+        if texto.strip().lower() in ("sim", "s", "yes", "confirmar"):
+            resetar_perfil(telegram_id)
+            await update.message.reply_text(
+                "Perfil apagado! Vamos começar de novo:\n\n" + MENSAGEM_INICIAL,
+                parse_mode="Markdown",
+                )
+        else:
+            await update.message.reply_text("Ok, cancelado — seu perfil continua como estava.")
+        return
 
     ensure_profile_exists(telegram_id)
     await update.message.chat.send_action("typing")
@@ -118,7 +139,8 @@ async def receber_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             "Oi! Seu perfil de busca já está completo e eu vou te avisar "
             "aqui quando aparecer um imóvel bom. Se quiser mudar algum "
-            "filtro, é só me falar."
+            "filtro específico, é só me falar (ex: 'meu orçamento agora é "
+            "3 mil'). Se preferir recomeçar tudo do zero, manda /recomecar."
         )
 
 
@@ -128,6 +150,7 @@ def main():
 
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("perfil", cmd_perfil))
+    app.add_handler(CommandHandler("recomecar", cmd_recomecar))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, receber_texto))
 
     app.job_queue.run_repeating(

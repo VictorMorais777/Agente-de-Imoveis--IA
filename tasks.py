@@ -1,11 +1,16 @@
+import asyncio
 import logging
 
 from telegram.ext import ContextTypes
 
 from chavesnamao_client import buscar_anuncios, montar_query
+from chavesnamao_detalhe import buscar_detalhes
 from database import listar_perfis_completos, listing_ja_visto, marcar_listing_visto
 
 logger = logging.getLogger(__name__)
+
+DELAY_ENTRE_BUSCAS_SEGUNDOS = 1.5
+DELAY_ENTRE_DETALHES_SEGUNDOS = 1.0
 
 
 def _calcular_media_preco_m2(anuncios: list[dict]) -> float | None:
@@ -17,7 +22,24 @@ def _calcular_media_preco_m2(anuncios: list[dict]) -> float | None:
     return sum(valores) / len(valores) if valores else None
 
 
-def _formatar_mensagem(anuncio: dict, media_preco_m2: float | None = None) -> str:
+def _formatar_selo_confiabilidade(detalhes: dict) -> str | None:
+    partes = []
+    if detalhes.get("nivel_anunciante"):
+        partes.append(detalhes["nivel_anunciante"])
+    if detalhes.get("creci"):
+        partes.append(f"CRECI {detalhes['creci']}")
+    else:
+        partes.append("⚠️ sem CRECI (pode ser particular)")
+
+    linha = "🛡 " + " · ".join(partes)
+    if not detalhes.get("creci"):
+        return linha
+
+    return linha
+
+
+def _formatar_mensagem(anuncio: dict, media_preco_m2: float | None = None,
+                        detalhes: dict | None = None) -> str:
     linhas = [f"🏠 *{anuncio['titulo']}*"]
     if anuncio.get("preco"):
         linhas.append(f"💰 R$ {anuncio['preco']:,.0f}".replace(",", "."))
@@ -49,6 +71,13 @@ def _formatar_mensagem(anuncio: dict, media_preco_m2: float | None = None) -> st
     if caract:
         linhas.append(" · ".join(caract))
 
+    if detalhes:
+        linhas.append(_formatar_selo_confiabilidade(detalhes))
+        for alerta in detalhes.get("alertas", []):
+            linhas.append(f"⚠️ Descrição menciona: \"{alerta}\"")
+        if detalhes.get("ultima_atualizacao"):
+            linhas.append(f"🕓 Atualizado em {detalhes['ultima_atualizacao']}")
+
     linhas.append(anuncio["url"])
     return "\n".join(linhas)
 
@@ -58,32 +87,56 @@ async def verificar_novos_anuncios(context: ContextTypes.DEFAULT_TYPE):
     logger.info("Verificando anúncios novos para %d perfil(is)...", len(perfis))
 
     for perfil in perfis:
-        telegram_id = perfil["telegram_id"]
-        query = montar_query(perfil)
-
         try:
-            anuncios = buscar_anuncios(query)
+            await _processar_perfil(perfil, context)
         except Exception:
-            logger.exception("Falha ao buscar anúncios para %s (query: %s)", telegram_id, query)
+            logger.exception(
+                "Falha inesperada processando perfil %s", perfil.get("telegram_id")
+            )
+
+
+async def _processar_perfil(perfil: dict, context: ContextTypes.DEFAULT_TYPE):
+    telegram_id = perfil["telegram_id"]
+    cidades = perfil.get("cidades") or []
+
+    anuncios: list[dict] = []
+    for cidade in cidades:
+        query = montar_query(perfil, cidade)
+        try:
+            anuncios.extend(buscar_anuncios(query))
+        except Exception:
+            logger.exception(
+                "Falha ao buscar anúncios para %s (query: %s)", telegram_id, query
+            )
+        await asyncio.sleep(DELAY_ENTRE_BUSCAS_SEGUNDOS)
+
+    if not anuncios:
+        return
+
+    orcamento_max = perfil.get("orcamento_max")
+    media_preco_m2 = _calcular_media_preco_m2(anuncios)
+
+    for anuncio in anuncios:
+        if orcamento_max and anuncio.get("preco") and anuncio["preco"] > orcamento_max:
             continue
 
-        orcamento_max = perfil.get("orcamento_max")
-        media_preco_m2 = _calcular_media_preco_m2(anuncios)
+        if listing_ja_visto(telegram_id, anuncio["listing_id"]):
+            continue
 
-        for anuncio in anuncios:
-            if orcamento_max and anuncio.get("preco") and anuncio["preco"] > orcamento_max:
-                continue
+        marcar_listing_visto(telegram_id, anuncio["listing_id"])
 
-            if listing_ja_visto(telegram_id, anuncio["listing_id"]):
-                continue
+        try:
+            detalhes = buscar_detalhes(anuncio["url"])
+        except Exception:
+            logger.exception("Falha ao buscar detalhes de %s", anuncio["url"])
+            detalhes = None
+        await asyncio.sleep(DELAY_ENTRE_DETALHES_SEGUNDOS)
 
-            marcar_listing_visto(telegram_id, anuncio["listing_id"])
-
-            try:
-                await context.bot.send_message(
-                    chat_id=telegram_id,
-                    text=_formatar_mensagem(anuncio, media_preco_m2),
-                    parse_mode="Markdown",
-                )
-            except Exception:
-                logger.exception("Falha ao enviar anúncio para %s", telegram_id)
+        try:
+            await context.bot.send_message(
+                chat_id=telegram_id,
+                text=_formatar_mensagem(anuncio, media_preco_m2, detalhes),
+                parse_mode="Markdown",
+            )
+        except Exception:
+            logger.exception("Falha ao enviar anúncio para %s", telegram_id)

@@ -1,20 +1,3 @@
-"""
-Cliente do endpoint oficial de busca do Chaves na Mão para agentes de IA
-(documentado em https://www.chavesnamao.com.br/llms.txt):
-
-    GET https://www.chavesnamao.com.br/.well-known/search?q={query em texto livre}
-
-A resposta vem em Markdown, cada anúncio separado por "---" e com campos
-em bullet points (URL, Preço, Local, Tipo, Características). Este módulo
-só cuida de montar a query, chamar o endpoint e transformar esse Markdown
-em dicts Python — nada de scraping de HTML.
-
-IMPORTANTE: testamos e o filtro de preço embutido na busca em linguagem
-natural NÃO é confiável (pedimos "até 2000 reais" e vieram anúncios de até
-R$ 10.400). Por isso `preco` é sempre extraído e o filtro de orçamento deve
-ser aplicado pelo CHAMADOR desta função (ver tasks.py), nunca confiando
-que a API já filtrou.
-"""
 import re
 from urllib.parse import quote
 
@@ -24,8 +7,6 @@ ENDPOINT = "https://www.chavesnamao.com.br/.well-known/search"
 
 
 def montar_query(perfil: dict) -> str:
-    """Monta uma frase em linguagem natural a partir do perfil salvo no banco,
-    no mesmo estilo que testamos manualmente."""
     modalidade = "para alugar" if perfil.get("modalidade") == "aluguel" else "à venda"
     tipo = perfil.get("tipo_imovel") or "imóvel"
     cidades = perfil.get("cidades") or []
@@ -33,10 +14,6 @@ def montar_query(perfil: dict) -> str:
 
     partes = [f"{tipo} {modalidade}"]
     if local:
-        # A busca da API só retorna resultados quando a cidade vem
-        # acompanhada da sigla do estado (testado empiricamente: "Ilhabela"
-        # sozinho zera, "Ilhabela SP" funciona) — por isso o estado é campo
-        # obrigatório no onboarding (ver database.CAMPOS_OBRIGATORIOS).
         if perfil.get("estado"):
             partes.append(f"em {local} {perfil['estado']}")
         else:
@@ -51,7 +28,6 @@ def montar_query(perfil: dict) -> str:
 
 
 def _parse_preco(texto: str) -> float | None:
-    """'R$ 3.500/mês' -> 3500.0 ; 'Consulte valores' -> None"""
     match = re.search(r"R\$\s*([\d.,]+)", texto)
     if not match:
         return None
@@ -63,7 +39,6 @@ def _parse_preco(texto: str) -> float | None:
 
 
 def _parse_caracteristicas(texto: str) -> dict:
-    """'3 quartos · 2 banheiros · 1 vaga · 74 m²' -> dict com cada número."""
     resultado = {"quartos": None, "banheiros": None, "vagas": None, "area_m2": None}
     for pedaco in texto.split("·"):
         pedaco = pedaco.strip()
@@ -83,8 +58,6 @@ def _parse_caracteristicas(texto: str) -> dict:
 
 
 def _extrair_listing_id(url: str) -> str:
-    """Pega o 'id-45894001' do final da URL do anúncio, usado como chave de
-    deduplicação em database.listing_ja_visto / marcar_listing_visto."""
     match = re.search(r"id-(\d+)", url)
     return match.group(1) if match else url
 
@@ -92,7 +65,7 @@ def _extrair_listing_id(url: str) -> str:
 def _parse_resposta(markdown: str) -> list[dict]:
     blocos = markdown.split("\n---\n")
     anuncios = []
-    for bloco in blocos[1:]:  # bloco[0] é o cabeçalho (contagem, filtros etc.)
+    for bloco in blocos[1:]:
         bloco = bloco.strip()
         if not bloco:
             continue
@@ -105,7 +78,7 @@ def _parse_resposta(markdown: str) -> list[dict]:
         caract_match = re.search(r"-\s*Características:\s*(.+)", bloco)
 
         if not url_match:
-            continue  # bloco inesperado, ignora em vez de quebrar tudo
+            continue
 
         url = url_match.group(1)
         anuncios.append({

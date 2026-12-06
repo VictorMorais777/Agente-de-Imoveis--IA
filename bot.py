@@ -1,23 +1,3 @@
-"""
-Bot de Telegram do Agente de Imóveis.
-
-Fluxo:
-- /start -> garante que existe um perfil no banco e manda a pergunta aberta inicial.
-- Qualquer mensagem de texto -> manda para o Gemini extrair campos, mescla no
-  perfil, checa o que ainda falta e pergunta só o que falta (uma pergunta
-  objetiva por vez, sem gastar IA pra isso).
-- Quando todos os campos obrigatórios estiverem preenchidos, confirma o
-  perfil e libera o modo "já posso buscar imóveis pra você".
-- /perfil -> mostra o perfil atual a qualquer momento.
-- Depois de completo, qualquer mensagem nova é tratada como ATUALIZAÇÃO de
-  filtro (ex: "mudei de ideia, agora quero até 300 mil"), passando de novo
-  pelo extrator.
-
-Este arquivo cuida só da CONVERSA. A busca real de imóveis (módulo 2 —
-e-mail/feeds, cálculo de preço/m², alertas) entra depois, chamada por um
-job agendado (ex: em outro arquivo tasks.py) que usa as mesmas funções de
-database.py.
-"""
 import logging
 
 from telegram import Update
@@ -42,14 +22,12 @@ from database import (
 from gemini_client import extract_profile
 from tasks import verificar_novos_anuncios
 
-# Intervalo entre buscas, em segundos. 1800 = a cada 30 minutos. Cuidado ao
-# baixar demais: cada execução faz 1 request por perfil cadastrado.
+
 INTERVALO_BUSCA_SEGUNDOS = 1800
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Pergunta objetiva pra cada campo obrigatório que ainda faltar.
 PERGUNTAS_CAMPO = {
     "modalidade": "Você quer *comprar* ou *alugar*?",
     "tipo_imovel": "Que tipo de imóvel? (casa, apartamento, kitnet, ponto comercial...)",
@@ -108,8 +86,6 @@ async def receber_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     telegram_id = update.effective_user.id
     texto = update.message.text
 
-    # Trata a confirmação do /recomecar antes de qualquer outra coisa,
-    # pra não mandar "sim"/"não" pro extrator do Gemini à toa.
     if context.user_data.get("aguardando_confirmacao_reset"):
         context.user_data["aguardando_confirmacao_reset"] = False
         if texto.strip().lower() in ("sim", "s", "yes", "confirmar"):
@@ -158,14 +134,11 @@ async def receber_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parse_mode="Markdown",
         )
     elif any(valor is not None for valor in extraido.values()):
-        # Só é "atualização de filtro" se o Gemini realmente extraiu algo
-        # novo da mensagem — senão (ex: "boa noite") fica no ramo de baixo.
         resumo = _formatar_perfil(perfil)
         await update.message.reply_text(
             f"Perfil atualizado:\n\n{resumo}", parse_mode="Markdown"
         )
     else:
-        # Mensagem sem nenhum dado de busca (ex: saudação, agradecimento).
         await update.message.reply_text(
             "Oi! Seu perfil de busca já está completo e eu vou te avisar "
             "aqui quando aparecer um imóvel bom. Se quiser mudar algum "
@@ -186,7 +159,7 @@ def main():
     app.job_queue.run_repeating(
         verificar_novos_anuncios,
         interval=INTERVALO_BUSCA_SEGUNDOS,
-        first=15,  # espera 15s após o bot subir antes da primeira busca
+        first=15,
     )
 
     logger.info("Bot iniciado. Esperando mensagens...")

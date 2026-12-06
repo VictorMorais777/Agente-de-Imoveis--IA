@@ -1,16 +1,3 @@
-"""
-Camada de persistência (SQLite nativo do Python).
-
-Duas tabelas:
-- perfil_busca: uma linha por usuário do Telegram, com as preferências de busca.
-- anuncios_vistos: guarda o ID/link de cada anúncio já analisado, para nunca
-  mandar a mesma mensagem duas vezes.
-
-Guardamos "cidades", "bairros", "requisitos" e "restricoes" como JSON (texto)
-dentro do SQLite porque são listas de tamanho variável — SQLite não tem tipo
-array nativo, então serializar em JSON é o jeito mais simples sem precisar
-de tabelas extras de relacionamento.
-"""
 import json
 import sqlite3
 from contextlib import contextmanager
@@ -18,7 +5,6 @@ from datetime import datetime
 
 from config import DB_PATH
 
-# Campos que o onboarding considera obrigatórios antes de liberar as buscas.
 CAMPOS_OBRIGATORIOS = ["modalidade", "tipo_imovel", "cidades", "estado", "orcamento_max"]
 
 CAMPOS_LISTA = {"cidades", "bairros", "requisitos", "restricoes"}
@@ -53,13 +39,11 @@ def init_db():
                 atualizado_em TEXT
             )
         """)
-        # Migração: quem já tinha o banco criado antes do campo "estado"
-        # existir não ganha a coluna automaticamente com CREATE TABLE IF
-        # NOT EXISTS — adicionamos manualmente, ignorando se já existir.
+
         try:
             conn.execute("ALTER TABLE perfil_busca ADD COLUMN estado TEXT")
         except sqlite3.OperationalError:
-            pass  # coluna já existe
+            pass
         conn.execute("""
             CREATE TABLE IF NOT EXISTS anuncios_vistos (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -101,11 +85,6 @@ def ensure_profile_exists(telegram_id: int):
 
 
 def upsert_profile_fields(telegram_id: int, novos_campos: dict):
-    """
-    Mescla apenas os campos não-nulos vindos da extração da IA no perfil
-    existente. Listas (cidades, bairros, requisitos, restricoes) são
-    concatenadas sem duplicar; os demais campos são sobrescritos.
-    """
     ensure_profile_exists(telegram_id)
     atual = get_profile(telegram_id)
 
@@ -146,8 +125,6 @@ def campos_faltando(telegram_id: int) -> list[str]:
 
 
 def resetar_perfil(telegram_id: int):
-    """Zera todos os campos de busca e volta onboarding_completo pra 0,
-    pra pessoa recomeçar o cadastro do zero (/recomecar)."""
     agora = datetime.utcnow().isoformat()
     with get_conn() as conn:
         conn.execute(
@@ -170,9 +147,6 @@ def resetar_perfil(telegram_id: int):
 
 
 def listar_perfis_completos() -> list[dict]:
-    """Todos os perfis prontos pra entrar na busca periódica de anúncios.
-    Exige "estado" preenchido (campo adicionado depois de perfis antigos já
-    existirem) porque sem ele a busca na API sempre retorna 0 resultados."""
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM perfil_busca WHERE onboarding_completo = 1 "

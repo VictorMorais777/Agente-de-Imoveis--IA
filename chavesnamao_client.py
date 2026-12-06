@@ -6,11 +6,10 @@ import requests
 ENDPOINT = "https://www.chavesnamao.com.br/.well-known/search"
 
 
-def montar_query(perfil: dict) -> str:
+def montar_query(perfil: dict, cidade: str) -> str:
     modalidade = "para alugar" if perfil.get("modalidade") == "aluguel" else "à venda"
     tipo = perfil.get("tipo_imovel") or "imóvel"
-    cidades = perfil.get("cidades") or []
-    local = cidades[0] if cidades else ""
+    local = cidade
 
     partes = [f"{tipo} {modalidade}"]
     if local:

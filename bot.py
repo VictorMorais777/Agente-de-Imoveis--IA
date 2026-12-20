@@ -20,8 +20,7 @@ from database import (
     resetar_perfil,
 )
 from gemini_client import extract_profile
-from tasks import verificar_novos_anuncios
-
+from tasks import verificar_novos_anuncios, _processar_perfil
 
 INTERVALO_BUSCA_SEGUNDOS = 1800
 
@@ -133,7 +132,20 @@ async def receber_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "(ex: 'na verdade meu orçamento subiu pra 400 mil').",
             parse_mode="Markdown",
         )
+        await update.message.reply_text("🔎 Já estou buscando imóveis pra esse perfil agora...")
+        try:
+
+            enviados = await _processar_perfil(perfil, context)
+            if enviados == 0:
+                await update.message.reply_text(
+                    "Não achei nenhum imóvel disponível agora pra esse perfil "
+                    "— mas vou continuar de olho e te aviso assim que "
+                    "aparecer algo."
+                )
+        except Exception:
+            logger.exception("Falha na busca imediata pós-onboarding de %s", telegram_id)
     elif any(valor is not None for valor in extraido.values()):
+
         resumo = _formatar_perfil(perfil)
         await update.message.reply_text(
             f"Perfil atualizado:\n\n{resumo}", parse_mode="Markdown"

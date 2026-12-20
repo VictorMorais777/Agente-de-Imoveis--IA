@@ -14,10 +14,6 @@ DELAY_ENTRE_DETALHES_SEGUNDOS = 1.0
 
 
 def _calcular_media_preco_m2(anuncios: list[dict]) -> float | None:
-    """Média de preço/m² dos anúncios do MESMO LOTE (mesma busca) que têm
-    preço e área preenchidos. Não é uma média histórica de mercado — é só
-    um termômetro relativo entre as opções encontradas agora. Serve como
-    primeira aproximação até termos histórico suficiente salvo no banco."""
     valores = [
         a["preco"] / a["area_m2"]
         for a in anuncios
@@ -37,7 +33,7 @@ def _formatar_selo_confiabilidade(detalhes: dict) -> str | None:
 
     linha = "🛡 " + " · ".join(partes)
     if not detalhes.get("creci"):
-        return linha  # já carrega o aviso dentro
+        return linha
 
     return linha
 
@@ -99,18 +95,20 @@ async def verificar_novos_anuncios(context: ContextTypes.DEFAULT_TYPE):
             )
 
 
-async def _processar_perfil(perfil: dict, context: ContextTypes.DEFAULT_TYPE) -> int:
-    """Busca, filtra e envia anúncios novos pra esse perfil. Devolve quantos
-    anúncios foram efetivamente enviados (0 se nada novo/elegível foi
-    encontrado) — usado pelo bot.py pra avisar a pessoa logo após o
-    onboarding quando a busca imediata não acha nada, em vez de silêncio."""
+async def _processar_perfil(
+    perfil: dict, context: ContextTypes.DEFAULT_TYPE, segunda_pagina: bool = False
+) -> tuple[int, bool]:
     telegram_id = perfil["telegram_id"]
     cidades = perfil.get("cidades") or []
     anuncios: list[dict] = []
+    tem_segunda_leva = False
     for cidade in cidades:
         query = montar_query(perfil, cidade)
         try:
-            anuncios.extend(buscar_anuncios(query))
+            resultado_cidade = buscar_anuncios(query, segunda_pagina=segunda_pagina)
+            anuncios.extend(resultado_cidade)
+            if not segunda_pagina and len(resultado_cidade) == 15:
+                tem_segunda_leva = True
         except Exception:
             logger.exception(
                 "Falha ao buscar anúncios para %s (query: %s)", telegram_id, query
@@ -118,7 +116,7 @@ async def _processar_perfil(perfil: dict, context: ContextTypes.DEFAULT_TYPE) ->
         await asyncio.sleep(DELAY_ENTRE_BUSCAS_SEGUNDOS)
 
     if not anuncios:
-        return 0
+        return 0, False
 
     orcamento_max = perfil.get("orcamento_max")
     media_preco_m2 = _calcular_media_preco_m2(anuncios)
@@ -150,4 +148,4 @@ async def _processar_perfil(perfil: dict, context: ContextTypes.DEFAULT_TYPE) ->
         except Exception:
             logger.exception("Falha ao enviar anúncio para %s", telegram_id)
 
-    return enviados
+    return enviados, tem_segunda_leva

@@ -1,8 +1,9 @@
 import logging
 
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     Application,
+    CallbackQueryHandler,
     CommandHandler,
     MessageHandler,
     ContextTypes,
@@ -81,10 +82,37 @@ async def cmd_recomecar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+async def cmd_mostrar_mais(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query_callback = update.callback_query
+    telegram_id = query_callback.from_user.id
+    await query_callback.answer()
+    await query_callback.edit_message_reply_markup(reply_markup=None)
+
+    perfil = get_profile(telegram_id)
+    if not perfil or not perfil["onboarding_completo"]:
+        await context.bot.send_message(
+            chat_id=telegram_id, text="Seu perfil não está mais disponível — manda /start."
+        )
+        return
+
+    await context.bot.send_message(chat_id=telegram_id, text="🔎 Buscando mais imóveis...")
+    try:
+        enviados, _ = await _processar_perfil(perfil, context, segunda_pagina=True)
+    except Exception:
+        logger.exception("Falha ao buscar segunda leva para %s", telegram_id)
+        enviados = 0
+
+    if enviados == 0:
+        await context.bot.send_message(
+            chat_id=telegram_id,
+            text="Não encontrei mais imóveis disponíveis agora com esses "
+                 "critérios nessa fonte.",
+        )
+
+
 async def receber_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     telegram_id = update.effective_user.id
     texto = update.message.text
-
     if context.user_data.get("aguardando_confirmacao_reset"):
         context.user_data["aguardando_confirmacao_reset"] = False
         if texto.strip().lower() in ("sim", "s", "yes", "confirmar"):
@@ -134,18 +162,23 @@ async def receber_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         await update.message.reply_text("🔎 Já estou buscando imóveis pra esse perfil agora...")
         try:
-
-            enviados = await _processar_perfil(perfil, context)
+            enviados, tem_segunda_leva = await _processar_perfil(perfil, context)
             if enviados == 0:
                 await update.message.reply_text(
                     "Não achei nenhum imóvel disponível agora pra esse perfil "
                     "— mas vou continuar de olho e te aviso assim que "
                     "aparecer algo."
                 )
+            elif tem_segunda_leva:
+                teclado = InlineKeyboardMarkup([[
+                    InlineKeyboardButton("📄 Quero ver mais imóveis", callback_data="mostrar_mais")
+                ]])
+                await update.message.reply_text(
+                    "Isso foi só a primeira leva de resultados.", reply_markup=teclado
+                )
         except Exception:
             logger.exception("Falha na busca imediata pós-onboarding de %s", telegram_id)
     elif any(valor is not None for valor in extraido.values()):
-
         resumo = _formatar_perfil(perfil)
         await update.message.reply_text(
             f"Perfil atualizado:\n\n{resumo}", parse_mode="Markdown"
@@ -166,6 +199,7 @@ def main():
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("perfil", cmd_perfil))
     app.add_handler(CommandHandler("recomecar", cmd_recomecar))
+    app.add_handler(CallbackQueryHandler(cmd_mostrar_mais, pattern="^mostrar_mais$"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, receber_texto))
 
     app.job_queue.run_repeating(

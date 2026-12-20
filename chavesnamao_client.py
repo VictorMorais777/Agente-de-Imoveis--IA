@@ -78,7 +78,6 @@ def _parse_resposta(markdown: str) -> list[dict]:
 
         if not url_match:
             continue
-
         url = url_match.group(1)
         anuncios.append({
             "listing_id": _extrair_listing_id(url),
@@ -92,8 +91,10 @@ def _parse_resposta(markdown: str) -> list[dict]:
     return anuncios
 
 
-def buscar_anuncios(query: str) -> list[dict]:
+def buscar_anuncios(query: str, segunda_pagina: bool = False) -> list[dict]:
     url = f"{ENDPOINT}?q={quote(query)}"
+    if segunda_pagina:
+        url += "&offset=15"
     resp = requests.get(url, timeout=20, headers={
         "User-Agent": "Mozilla/5.0 (compatible; AgenteImoveisBot/0.1)"
     })

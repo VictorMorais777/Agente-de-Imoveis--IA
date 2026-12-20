@@ -14,6 +14,10 @@ DELAY_ENTRE_DETALHES_SEGUNDOS = 1.0
 
 
 def _calcular_media_preco_m2(anuncios: list[dict]) -> float | None:
+    """Média de preço/m² dos anúncios do MESMO LOTE (mesma busca) que têm
+    preço e área preenchidos. Não é uma média histórica de mercado — é só
+    um termômetro relativo entre as opções encontradas agora. Serve como
+    primeira aproximação até termos histórico suficiente salvo no banco."""
     valores = [
         a["preco"] / a["area_m2"]
         for a in anuncios
@@ -33,7 +37,7 @@ def _formatar_selo_confiabilidade(detalhes: dict) -> str | None:
 
     linha = "🛡 " + " · ".join(partes)
     if not detalhes.get("creci"):
-        return linha
+        return linha  # já carrega o aviso dentro
 
     return linha
 
@@ -95,10 +99,13 @@ async def verificar_novos_anuncios(context: ContextTypes.DEFAULT_TYPE):
             )
 
 
-async def _processar_perfil(perfil: dict, context: ContextTypes.DEFAULT_TYPE):
+async def _processar_perfil(perfil: dict, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """Busca, filtra e envia anúncios novos pra esse perfil. Devolve quantos
+    anúncios foram efetivamente enviados (0 se nada novo/elegível foi
+    encontrado) — usado pelo bot.py pra avisar a pessoa logo após o
+    onboarding quando a busca imediata não acha nada, em vez de silêncio."""
     telegram_id = perfil["telegram_id"]
     cidades = perfil.get("cidades") or []
-
     anuncios: list[dict] = []
     for cidade in cidades:
         query = montar_query(perfil, cidade)
@@ -111,10 +118,11 @@ async def _processar_perfil(perfil: dict, context: ContextTypes.DEFAULT_TYPE):
         await asyncio.sleep(DELAY_ENTRE_BUSCAS_SEGUNDOS)
 
     if not anuncios:
-        return
+        return 0
 
     orcamento_max = perfil.get("orcamento_max")
     media_preco_m2 = _calcular_media_preco_m2(anuncios)
+    enviados = 0
 
     for anuncio in anuncios:
         if orcamento_max and anuncio.get("preco") and anuncio["preco"] > orcamento_max:
@@ -138,5 +146,8 @@ async def _processar_perfil(perfil: dict, context: ContextTypes.DEFAULT_TYPE):
                 text=_formatar_mensagem(anuncio, media_preco_m2, detalhes),
                 parse_mode="Markdown",
             )
+            enviados += 1
         except Exception:
             logger.exception("Falha ao enviar anúncio para %s", telegram_id)
+
+    return enviados

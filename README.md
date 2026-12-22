@@ -1,60 +1,57 @@
-# Agente de Imóveis (Custo Zero)
+# 🏡 Agente Inteligente de Busca de Imóveis
 
-Bot de Telegram que conduz um onboarding em linguagem natural, extrai o
-perfil de busca com o Gemini (Google AI Studio, camada gratuita) e salva
-tudo em SQLite. Esta é a fase 1 (onboarding) — a busca/análise de anúncios
-(módulo 2) entra depois, reaproveitando `database.py`.
+Um agente inteligente desenvolvido em Python que automatiza a busca de imóveis de acordo com as preferências do usuário, utilizando Inteligência Artificial para interpretar solicitações em linguagem natural e encontrar anúncios compatíveis em diferentes plataformas imobiliárias.
 
-## 1. Criar o bot no Telegram
-1. Abra uma conversa com **@BotFather** no Telegram.
-2. Mande `/newbot`, escolha um nome e um username (precisa terminar em `bot`).
-3. Copie o token que ele te der.
+O projeto integra a API do Google Gemini, banco de dados SQLite e um bot do Telegram para proporcionar uma experiência de busca personalizada e automatizada.
 
-## 2. Pegar a chave gratuita do Gemini
-1. Acesse https://aistudio.google.com/apikey
-2. Crie uma API key gratuita.
+---
 
-## 3. Configurar o projeto
-```bash
-python -m venv venv
-source venv/bin/activate   # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env
-# edite o .env e cole seu TELEGRAM_BOT_TOKEN e GEMINI_API_KEY
-```
+## 🚀 Funcionalidades
 
-## 4. Rodar localmente
-```bash
-python bot.py
-```
-Abra o Telegram, procure seu bot pelo username e mande `/start`.
+- **Interpretação com IA:** utiliza Google Gemini para compreender mensagens em português e extrair preferências imobiliárias.
+- **Busca automatizada:** consulta anúncios em diferentes plataformas imobiliárias, incluindo QuintoAndar e Chaves na Mão.
+- **Filtros personalizados:** considera modalidade (compra ou aluguel), tipo de imóvel, localização, orçamento, quantidade de quartos e outros requisitos.
+- **Notificações pelo Telegram:** envia anúncios encontrados diretamente ao usuário.
+- **Gerenciamento de perfis:** armazena preferências de busca para permitir consultas recorrentes.
+- **Monitoramento de anúncios:** verifica periodicamente novas oportunidades de acordo com os critérios cadastrados.
+- **Paginação de resultados:** permite ampliar as buscas para encontrar mais anúncios.
 
-## Comandos disponíveis
-- `/start` — inicia (ou retoma) o cadastro do perfil de busca.
-- `/perfil` — mostra o perfil atual salvo.
-- `/recomecar` — apaga o perfil de busca atual e reinicia o onboarding do zero (pede confirmação antes).
-- Qualquer outra mensagem de texto é interpretada pela IA: durante o
-  onboarding, completa o cadastro; depois de completo, atualiza os filtros.
+## 🧠 Como funciona
 
-## Estrutura
-```
-config.py          # variáveis de ambiente (tokens/chaves)
-database.py         # SQLite: perfil de busca + anúncios já vistos
-gemini_client.py     # chamada à API do Gemini com Structured Outputs (JSON)
-bot.py               # bot do Telegram (onboarding + comandos)
-```
+O agente utiliza Inteligência Artificial para transformar mensagens comuns em filtros estruturados de pesquisa.
 
-## Próximos passos (módulo 2, ainda não incluído)
-- Coleta de anúncios novos (e-mail IMAP de portais ou feeds sem bloqueio).
-- Cálculo de preço/m² e comparação com a média do bairro.
-- Detecção de "pegadinhas" na descrição (sem escritura, condomínio alto, imóvel ocupado).
-- Job agendado (ex: `tasks.py` + cron, ou `JobQueue` do próprio
-  `python-telegram-bot`) que roda a busca periodicamente e usa
-  `database.listing_ja_visto` / `marcar_listing_visto` para não repetir envio.
-- Deploy em hospedagem gratuita 24h (Oracle Cloud Free Tier, Render ou Koyeb).
+**Exemplo de solicitação:**
 
-## Hospedagem gratuita 24h — observação
-`app.run_polling()` precisa de um processo rodando continuamente. Render e
-Koyeb no plano free "dormem" serviços web sem tráfego HTTP — para um bot que
-fica esperando mensagens, a opção mais estável sem custo é uma VM do
-**Oracle Cloud Free Tier** (sempre grátis, sem sleep).
+> Estou procurando um apartamento para alugar em Mogi das Cruzes, com dois quartos, vaga de garagem e orçamento de até R$ 2.500.
+
+A partir dessa mensagem, o Gemini identifica as preferências e organiza os dados para que o sistema realize as buscas automaticamente.
+
+### Fluxo de funcionamento
+
+1. O usuário envia uma mensagem pelo Telegram.
+2. O Gemini interpreta a solicitação e extrai os critérios de busca.
+3. As preferências são armazenadas no SQLite.
+4. O sistema consulta as plataformas imobiliárias.
+5. Os resultados são processados e filtrados.
+6. Os anúncios encontrados são enviados ao usuário pelo Telegram.
+
+## 🛠️ Tecnologias utilizadas
+
+| Tecnologia | Aplicação |
+|---|---|
+| Python | Linguagem principal |
+| Google Gemini API | Interpretação de linguagem natural |
+| SQLite | Armazenamento de perfis e dados |
+| Telegram Bot API | Interface e notificações |
+| Requests | Requisições HTTP |
+| Python Telegram Bot | Gerenciamento do bot |
+
+## 🎯 Objetivo do projeto
+
+Este projeto foi desenvolvido com o objetivo de explorar aplicações práticas de Inteligência Artificial, automação e integração entre serviços.
+
+A proposta é simplificar a procura por imóveis, reduzindo a necessidade de pesquisar manualmente em diferentes plataformas e permitindo que o usuário receba oportunidades alinhadas às suas preferências.
+
+---
+
+**Desenvolvido com Python, Inteligência Artificial e automação.** 🏡

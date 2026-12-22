@@ -78,8 +78,10 @@ def _parse_resposta(markdown: str) -> list[dict]:
 
         if not url_match:
             continue
+
         url = url_match.group(1)
         anuncios.append({
+            "fonte": "chavesnamao",
             "listing_id": _extrair_listing_id(url),
             "titulo": titulo_match.group(1).strip() if titulo_match else "",
             "url": url,

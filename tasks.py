@@ -3,8 +3,9 @@ import logging
 
 from telegram.ext import ContextTypes
 
-from chavesnamao_client import buscar_anuncios, montar_query
+from chavesnamao_client import buscar_anuncios as buscar_anuncios_chavesnamao, montar_query
 from chavesnamao_detalhe import buscar_detalhes
+from quintoandar_client import buscar_anuncios as buscar_anuncios_quintoandar
 from database import listar_perfis_completos, listing_ja_visto, marcar_listing_visto
 
 logger = logging.getLogger(__name__)
@@ -105,13 +106,24 @@ async def _processar_perfil(
     for cidade in cidades:
         query = montar_query(perfil, cidade)
         try:
-            resultado_cidade = buscar_anuncios(query, segunda_pagina=segunda_pagina)
-            anuncios.extend(resultado_cidade)
-            if not segunda_pagina and len(resultado_cidade) == 15:
+            resultado_chavesnamao = buscar_anuncios_chavesnamao(query, segunda_pagina=segunda_pagina)
+            anuncios.extend(resultado_chavesnamao)
+            if not segunda_pagina and len(resultado_chavesnamao) == 15:
                 tem_segunda_leva = True
         except Exception:
             logger.exception(
-                "Falha ao buscar anúncios para %s (query: %s)", telegram_id, query
+                "Falha ao buscar no Chaves na Mão para %s (query: %s)", telegram_id, query
+            )
+        await asyncio.sleep(DELAY_ENTRE_BUSCAS_SEGUNDOS)
+
+        try:
+            resultado_quintoandar = buscar_anuncios_quintoandar(perfil, cidade, segunda_pagina=segunda_pagina)
+            anuncios.extend(resultado_quintoandar)
+            if not segunda_pagina and len(resultado_quintoandar) == 15:
+                tem_segunda_leva = True
+        except Exception:
+            logger.exception(
+                "Falha ao buscar no QuintoAndar para %s (cidade: %s)", telegram_id, cidade
             )
         await asyncio.sleep(DELAY_ENTRE_BUSCAS_SEGUNDOS)
 
@@ -131,12 +143,13 @@ async def _processar_perfil(
 
         marcar_listing_visto(telegram_id, anuncio["listing_id"])
 
-        try:
-            detalhes = buscar_detalhes(anuncio["url"])
-        except Exception:
-            logger.exception("Falha ao buscar detalhes de %s", anuncio["url"])
-            detalhes = None
-        await asyncio.sleep(DELAY_ENTRE_DETALHES_SEGUNDOS)
+        detalhes = None
+        if anuncio.get("fonte") == "chavesnamao":
+            try:
+                detalhes = buscar_detalhes(anuncio["url"])
+            except Exception:
+                logger.exception("Falha ao buscar detalhes de %s", anuncio["url"])
+            await asyncio.sleep(DELAY_ENTRE_DETALHES_SEGUNDOS)
 
         try:
             await context.bot.send_message(

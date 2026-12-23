@@ -24,9 +24,9 @@ HEADERS = {
 
 TIPOS_IMOVEL = {
     "apartamento": "APARTMENT",
-    "casa": "HOME",
-    "kitnet": "APARTMENT",
-    "studio": "APARTMENT",
+    "casa": "HOUSE",
+    "kitnet": "STUDIO",
+    "studio": "STUDIO",
 }
 
 CAMPOS = [
@@ -184,4 +184,3 @@ def buscar_anuncios(perfil: dict, cidade: str, segunda_pagina: bool = False) -> 
     data = resp.json()
     hits = data.get("hits", {}).get("hits", [])
     return [_parse_hit(h) for h in hits]
-

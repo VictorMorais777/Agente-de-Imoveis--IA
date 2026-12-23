@@ -1,0 +1,21 @@
+# Segredos — nunca suba isso
+.env
+
+# Ambiente virtual
+.venv/
+venv/
+
+# Banco de dados local
+*.db
+*.sqlite
+*.sqlite3
+
+# Cache de geocodificação (gerado em runtime pelo quintoandar_client.py)
+geocoding_cache.json
+
+# Python
+__pycache__/
+*.pyc
+
+# IntelliJ
+.idea/

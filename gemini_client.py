@@ -1,7 +1,13 @@
 import json
+import time
+
 import requests
 
 from config import GEMINI_API_KEY, GEMINI_MODEL
+
+CODIGOS_TRANSITORIOS = {429, 500, 502, 503, 504}
+TENTATIVAS_MAXIMAS = 3
+ESPERA_BASE_SEGUNDOS = 2
 
 URL = (
     f"https://generativelanguage.googleapis.com/v1beta/models/"
@@ -47,12 +53,18 @@ def extract_profile(texto_usuario: str) -> dict:
             "temperature": 0,
         },
     }
-    resp = requests.post(URL, json=body, timeout=30)
+    ultimo_erro = None
+    for tentativa in range(1, TENTATIVAS_MAXIMAS + 1):
+        resp = requests.post(URL, json=body, timeout=30)
+        if resp.status_code not in CODIGOS_TRANSITORIOS:
+            break
+        ultimo_erro = resp
+        if tentativa < TENTATIVAS_MAXIMAS:
+            time.sleep(ESPERA_BASE_SEGUNDOS * tentativa)
     resp.raise_for_status()
     data = resp.json()
     texto_json = data["candidates"][0]["content"]["parts"][0]["text"]
     extraido = json.loads(texto_json)
-
     for campo in ["modalidade", "tipo_imovel", "cidades", "estado", "bairros",
                   "orcamento_max", "requisitos", "restricoes"]:
         extraido.setdefault(campo, None)
